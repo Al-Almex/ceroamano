@@ -522,6 +522,44 @@
   W.addEventListener('pointermove', function (e) { if (e.pointerType === 'touch') return; var z = zonaBajar(e.clientX, e.clientY, e.target); if (z !== (insBajarObj === 1)) ponPistaBajar(z); }, { passive: true });
   d.addEventListener('click', function (e) { if (e.defaultPrevented || e.button !== 0) return; if (zonaBajar(e.clientX, e.clientY, e.target)) bajar(); });
 
+  /* ---------- F-145: historial. Ir al armador o a Pedir demo añade una entrada (#almex / #contacto); Atrás (botón o gesto
+     del móvil, o el del navegador) vuelve a Inicio con la misma transición, y Atrás desde Inicio sale de la web.
+     Inicio no lleva ancla. Entre los dos laterales se sustituye la entrada (sin apilar). Entrar con #almex o #contacto
+     deja Inicio debajo. Sin entradas duplicadas: volver a Inicio desde un lateral es un history.back() ---------- */
+  var HIST = !!(history.pushState && history.replaceState), volviendo = false, propioAtras = false;
+  function urlBase() { return location.pathname + location.search; }
+  function sincHist(a, inicial) {
+    if (!HIST) return;
+    var st = history.state && history.state.almex;
+    if (inicial) {
+      if (st === 'sec' && a !== 'inicio') { history.replaceState({ almex: 'sec', id: a }, '', urlBase() + '#' + a); return; } // recarga en un lateral
+      history.replaceState({ almex: 'inicio' }, '', urlBase());
+      if (a !== 'inicio') history.pushState({ almex: 'sec', id: a }, '', urlBase() + '#' + a);
+      return;
+    }
+    if (volviendo) return; // viene de Atrás/Adelante: el historial ya está donde toca
+    if (a === 'inicio') {
+      if (st === 'sec') { propioAtras = true; history.back(); }
+      else history.replaceState({ almex: 'inicio' }, '', urlBase());
+      return;
+    }
+    if (st === 'sec') history.replaceState({ almex: 'sec', id: a }, '', urlBase() + '#' + a);
+    else history.pushState({ almex: 'sec', id: a }, '', urlBase() + '#' + a);
+  }
+  var esperaHist = 0;
+  function irDesdeHistorial(n) { // la sección sale siempre de la URL de ahora (si se espera a que acabe un viaje, no se usa una vieja)
+    n = n || 0; clearTimeout(esperaHist);
+    if (viaje || bajada) { if (n < 50) esperaHist = setTimeout(function () { irDesdeHistorial(n + 1); }, 100); return; }
+    if (abajo) return;
+    var id = (location.hash || '').slice(1); if (ids.indexOf(id) < 0) id = 'inicio';
+    var i = ids.indexOf(id); if (i === actual) return;
+    volviendo = true; try { ir(i, movil); } finally { volviendo = false; } // en el móvil, cambio directo (su animación larga va a saltos; se pulirá aparte)
+  }
+  W.addEventListener('popstate', function () {
+    if (propioAtras) { propioAtras = false; return; } // el back() que da la propia página al volver a Inicio
+    irDesdeHistorial();
+  });
+
   function ir(i, sinAnim) {
     i = Math.max(0, Math.min(ids.length - 1, i));
     if (i === actual || viaje || bajada || abajo) return; // v11: en la planta baja (o bajando) no se cambia de sección
@@ -533,7 +571,7 @@
     html.dataset.sec = a; html.classList.toggle('en-almex', a === 'almex'); vivo.textContent = NOM[a];
     secMarcar(); secMostrar(); // v10b
     d.dispatchEvent(new CustomEvent('almex:seccion', { detail: { vel: 1 } }));
-    if (history.replaceState) history.replaceState(null, '', '#' + a);
+    sincHist(a, !de); // F-145: el historial sigue a la sección (Atrás vuelve a Inicio)
     P[a].pan.scrollTop = 0;
     if (i > 0) pista.style.opacity = '0';
     if (sinAnim || !de) { ponTau(a, true); viaje = null; sucio = true; ponProg((i / (ids.length - 1)).toFixed(4)); ponerSiguiente(); return; }
@@ -683,7 +721,7 @@
   }
 
   /* ---------- bucle ---------- */
-  var raf = 0, tiempo = 0, ultimo = 0, pausado = false, oculto = d.hidden, cuadro = 0;
+  var raf = 0, tiempo = 0, ultimo = 0, pausado = false, oculto = d.hidden, cuadro = 0, colocado = false;
   function tapado() { // el armador recto, en reposo, tapa todo el lienzo: no hace falta pintar
     return false; // v9d: el armador ya no lleva fondo opaco a pantalla completa; el espacio se ve detrás
   }
@@ -701,6 +739,9 @@
     // en reposo en el móvil, el fondo se pinta a 30 cuadros por segundo (ahorra batería; el HTML sigue a 60)
     var pinta = !tapado() && (mueve || !movil || (cuadro & 1) === 0);
     if (pinta) pintar(dt);
+    // F-145: aviso «colocado» cuando el motor ya lleva varios cuadros pintados con los paneles en su sitio
+    // (el primero compila los shaders y bloquea; antes de eso el compositor aún enseña el HTML sin colocar)
+    if (!colocado && (cuadro >= 4 || !(mueve || (!pausado && !tapado())))) { colocado = true; d.dispatchEvent(new CustomEvent('almex:colocado')); }
     if (mueve || (!pausado && !tapado())) raf = requestAnimationFrame(bucle);
   }
   function despertar() { if (!raf && !oculto) { ultimo = 0; raf = requestAnimationFrame(bucle); } }
@@ -749,7 +790,7 @@
   W.addEventListener('resize', function () { medir(); despertar(); });
   // el navegador no debe desplazar la escena (p. ej. al cambiar el #ancla a mano): se anula y se viaja al panel
   [escena, capa].forEach(function (el) { el.addEventListener('scroll', function () { el.scrollTop = 0; el.scrollLeft = 0; }); });
-  W.addEventListener('hashchange', function () { escena.scrollTop = escena.scrollLeft = capa.scrollTop = capa.scrollLeft = 0; var i = ids.indexOf((location.hash || '').slice(1)); if (i >= 0) ir(i); });
+  W.addEventListener('hashchange', function () { escena.scrollTop = escena.scrollLeft = capa.scrollTop = capa.scrollLeft = 0; }); // F-145: Atrás/Adelante y el ancla escrita a mano los lleva «popstate»
   if ('ResizeObserver' in W) { var ro = new ResizeObserver(function () { var cambio = ids.some(function (id) { var o = P[id]; return o.el.offsetHeight !== o.h || o.el.offsetWidth !== o.w; }); if (cambio) { medir(); despertar(); } }); ids.forEach(function (id) { ro.observe(P[id].el); }); }
 
   /* ---------- pausa del fondo (botón del menú y tecla P, los de v8) ---------- */

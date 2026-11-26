@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>/* F-145: la página no se enseña hasta que su estado final está pintado (3D listo o, sin 3D, la página plana): así no asoma la maqueta plana del arranque. Sin JS no se oculta nada; tope de 9 s por si acaso. */
+(function(h){h.classList.add('js','arranca');setTimeout(function(){h.classList.remove('arranca');},9000);})(document.documentElement);</script>
 <meta name="theme-color" content="#0b1016">
 <meta name="color-scheme" content="dark">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests">
@@ -130,6 +132,9 @@
 @media (min-width:640px){:root{--m:24px}}
 @media (min-width:1100px){:root{--m:32px}}
 *,*::before,*::after{box-sizing:border-box}
+/* F-145: velo del arranque. Va encima, no en el body: una opacidad en el body aplana el 3D del HTML y se ven los paneles descolocados */
+html.js body::after{content:"";position:fixed;inset:0;z-index:2147483647;background:#0b1016;pointer-events:none;opacity:0;visibility:hidden;transition:opacity 180ms ease-out,visibility 0s linear 180ms}
+html.arranca body::after{opacity:1;visibility:visible;pointer-events:auto;transition:none}
 html{color-scheme:dark;overflow-x:clip;-webkit-text-size-adjust:100%;scroll-padding-top:calc(var(--cab) + 16px);accent-color:var(--acento);scrollbar-color:var(--linea2) var(--fondo);scrollbar-width:thin;background:var(--fondo)}
 body{margin:0;overflow-x:clip;background:var(--fondo);color:var(--texto);font:400 var(--t-texto)/1.55 var(--fuente);letter-spacing:.005em;-webkit-tap-highlight-color:rgba(53,195,161,.15);caret-color:var(--acento);font-variant-numeric:tabular-nums}
 ::selection{background:var(--acento-vidrio);color:var(--texto)}
@@ -1686,7 +1691,11 @@ html.flotando .planta .pb-pie .pb-btn{pointer-events:none}
 
  /* ---------- botón de pausa y estado del 3D ---------- */
  var pausa=d.getElementById('pausa');
+ // F-145: la página se enseña cuando el motor avisa de que los paneles ya están colocados y pintados; sin 3D, al decidirlo
+ function ensenar(){if(html.classList.contains('arranca'))requestAnimationFrame(function(){requestAnimationFrame(function(){html.classList.remove('arranca');});});}
+ d.addEventListener('almex:colocado',ensenar);
  d.addEventListener('almex:3d',function(e){
+  if(e.detail.estado==='sin3d')ensenar();
   var s=e.detail.estado; html.dataset.fondo=s;
   pausa.hidden=!(s==='activo'||s==='pausado');
   pausa.setAttribute('aria-pressed',s==='pausado'?'true':'false');
@@ -1717,7 +1726,7 @@ html.flotando .planta .pb-pie .pb-btn{pointer-events:none}
   function cargarPlanta(){var s=d.createElement('script');s.src='planta-baja-12.js';s.async=false;s.onerror=function(){if(W.console)console.warn('muestrario: no se pudo cargar planta-baja-12.js');};d.body.appendChild(s);}
   cargar('vendor/three.global.min.js',function(){if(W.__muestrarioActivo)cargarPlanta();cargar('espacio3d-12.js',function(){clearTimeout(t);if(!W.__almex3d)sin3d('no-arranca');});});
  }
- function cuandoLibre(){if(CAPTURA){cargar3d();return;}if('requestIdleCallback' in W)requestIdleCallback(cargar3d,{timeout:3000});else setTimeout(cargar3d,1200);}
+ function cuandoLibre(){cargar3d();} // F-145: sin esperar a un rato libre: la página está oculta hasta que el 3D (o la plana) esté lista
  if(d.readyState==='complete')cuandoLibre();else W.addEventListener('load',cuandoLibre);
 
  /* ---------- modo captura para el vídeo (?captura=1): reloj manual ---------- */
